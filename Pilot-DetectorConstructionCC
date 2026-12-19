@@ -1,0 +1,331 @@
+//
+// ********************************************************************
+// * License and Disclaimer                                           *
+// *                                                                  *
+// * The  Geant4 software  is  copyright of the Copyright Holders  of *
+// * the Geant4 Collaboration.  It is provided  under  the terms  and *
+// * conditions of the Geant4 Software License,  included in the file *
+// * LICENSE and available at  http://cern.ch/geant4/license .  These *
+// * include a list of copyright holders.                             *
+// *                                                                  *
+// * Neither the authors of this software system, nor their employing *
+// * institutes,nor the agencies providing financial support for this *
+// * work  make  any representation or  warranty, express or implied, *
+// * regarding  this  software system or assume any liability for its *
+// * use.  Please see the license in the file  LICENSE  and URL above *
+// * for the full disclaimer and the limitation of liability.         *
+// *                                                                  *
+// * This  code  implementation is the result of  the  scientific and *
+// * technical work of the GEANT4 collaboration.                      *
+// * By using,  copying,  modifying or  distributing the software (or *
+// * any work based  on the software)  you  agree  to acknowledge its *
+// * use  in  resulting  scientific  publications,  and indicate your *
+// * acceptance of all terms of the Geant4 Software license.          *
+// ********************************************************************
+//
+/// \file DetectorConstruction.cc
+/// \brief Implementation of the DetectorConstruction class
+
+#include "DetectorConstruction.hh"
+
+#include "DetectorMessenger.hh"
+
+#include "G4AutoDelete.hh"
+#include "G4Box.hh"
+#include "G4GeometryManager.hh"
+#include "G4GlobalMagFieldMessenger.hh"
+#include "G4LogicalVolume.hh"
+#include "G4LogicalVolumeStore.hh"
+#include "G4Material.hh"
+#include "G4NistManager.hh"
+#include "G4PVPlacement.hh"
+#include "G4PhysicalConstants.hh"
+#include "G4PhysicalVolumeStore.hh"
+#include "G4RunManager.hh"
+#include "G4SolidStore.hh"
+#include "G4SystemOfUnits.hh"
+#include "G4UniformMagField.hh"
+#include "G4UnitsTable.hh"
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+DetectorConstruction::DetectorConstruction()
+{
+  // default parameter values of the calorimeter
+  fAbsorberThickness = 1. * cm;
+  fAbsorberSizeYZ = 2. * cm;
+  fXposAbs = 0. * cm;
+  ComputeGeomParameters();
+
+  // materials
+  DefineMaterials();
+  SetWorldMaterial("G4_AIR");
+  SetAbsorberMaterial("G4_Al");
+
+  // create commands for interactive definition of the calorimeter
+  fDetectorMessenger = new DetectorMessenger(this);
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+DetectorConstruction::~DetectorConstruction()
+{
+  delete fDetectorMessenger;
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::DefineMaterials()
+{
+  G4NistManager* man = G4NistManager::Instance();
+  G4NistManager* nist = G4NistManager::Instance();
+
+  G4Material* alMaterial = nist->FindOrBuildMaterial("G4_Al");
+  G4Material* polyethylene = nist->FindOrBuildMaterial("G4_POLYETHYlENE"); 
+
+
+  // Reference / Background Air
+  man->FindOrBuildMaterial("G4_AIR");
+
+  // Elements
+  G4Element* H  = man->FindOrBuildElement("H");
+  G4Element* C  = man->FindOrBuildElement("C");
+  G4Element* O  = man->FindOrBuildElement("O");
+  G4Element* Al = man->FindOrBuildElement("Al");
+  G4Element* P  = man->FindOrBuildElement("P");
+
+  // 1. Plain Epoxy (DGEBA resin: C21H24O4, density = 1.16 g/cm3)
+  G4Material* Epoxy = new G4Material("Epoxy", 1.16*g/cm3, 3);
+  Epoxy->AddElement(C, 21);
+  Epoxy->AddElement(H, 24);
+  Epoxy->AddElement(O, 4);
+
+  // 2. EpoxyFR30 (70% Epoxy + 30% Al(OH)3, density = 1.37 g/cm3)
+  G4Material* AlOH3 = new G4Material("AlOH3", 2.42*g/cm3, 3);
+  AlOH3->AddElement(Al, 1);
+  AlOH3->AddElement(O,  3);
+  AlOH3->AddElement(H,  3);
+
+  G4Material* EpoxyFR30 = new G4Material("EpoxyFR30", 1.37*g/cm3, 2);
+  EpoxyFR30->AddMaterial(Epoxy, 0.70);
+  EpoxyFR30->AddMaterial(AlOH3, 0.30);
+
+  // 3. EpoxyFiber20_DOPO10 (70% Epoxy + 20% Coir Fiber + 10% DOPO, density = 1.40 g/cm3)
+  G4Material* CoirFiber = new G4Material("CoirFiber", 1.20*g/cm3, 3);
+  CoirFiber->AddElement(C, 6);
+  CoirFiber->AddElement(H, 10);
+  CoirFiber->AddElement(O, 5);
+
+  G4Material* DOPO = new G4Material("DOPO", 1.38*g/cm3, 4);
+  DOPO->AddElement(C,  12);
+  DOPO->AddElement(H,  9);
+  DOPO->AddElement(O,  2);
+  DOPO->AddElement(P,  1);
+
+  G4Material* EpoxyFiber20_DOPO10 = new G4Material("EpoxyFiber20_DOPO10", 1.40*g/cm3, 3);
+  EpoxyFiber20_DOPO10->AddMaterial(Epoxy,     0.70);
+  EpoxyFiber20_DOPO10->AddMaterial(CoirFiber, 0.20);
+  EpoxyFiber20_DOPO10->AddMaterial(DOPO,      0.10);
+
+  // 2. Define Coconut Husk Ash (Coconut ash composition)
+  G4Material* SiO2  = nist->FindOrBuildMaterial("G4_SILICON_DIOXIDE");
+  G4Material* K2O   = nist->FindOrBuildMaterial("G4_POTASSIUM_OXIDE");
+  G4Material* CaO   = nist->FindOrBuildMaterial("G4_CALCIUM_OXIDE");
+  G4Material* Fe2O3 = nist->FindOrBuildMaterial("G4_FERRIC_OXIDE");
+
+  G4Material* coconutAsh = new G4Material("CoconutAsh", 2.1 * g/cm3, 4);
+  coconutAsh->AddMaterial(SiO2,  0.60);
+  coconutAsh->AddMaterial(K2O,   0.20);
+  coconutAsh->AddMaterial(CaO,   0.10);
+  coconutAsh->AddMaterial(Fe2O3, 0.10);
+
+// 3. Define EpoxyAsh30 (70% Epoxy + 30% Coconut Husk Ash, density = 1.37 g/cm3)
+G4Material* epoxyAsh30 = new G4Material("EpoxyAsh30", 1.37 * g/cm3, 2);
+epoxyAsh30->AddMaterial(Epoxy,      0.70);
+epoxyAsh30->AddMaterial(coconutAsh, 0.30);
+
+}
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::ComputeGeomParameters()
+{
+  // Compute derived parameters of the calorimeter
+  fXstartAbs = fXposAbs - 0.5 * fAbsorberThickness;
+  fXendAbs = fXposAbs + 0.5 * fAbsorberThickness;
+
+  G4double xmax = std::max(std::abs(fXstartAbs), std::abs(fXendAbs));
+  fWorldSizeX = 2.4 * xmax;
+  fWorldSizeYZ = 1.2 * fAbsorberSizeYZ;
+  if (nullptr != fPhysiWorld) {
+    ChangeGeometry();
+  }
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+G4VPhysicalVolume* DetectorConstruction::Construct()
+{
+  if (nullptr != fPhysiWorld) {
+    return fPhysiWorld;
+  }
+  // World
+  //
+  fSolidWorld = new G4Box("World",  // its name
+                          fWorldSizeX / 2, fWorldSizeYZ / 2, fWorldSizeYZ / 2);  // its size
+
+  fLogicWorld = new G4LogicalVolume(fSolidWorld,  // its solid
+                                    fWorldMaterial,  // its material
+                                    "World");  // its name
+
+  fPhysiWorld = new G4PVPlacement(0,  // no rotation
+                                  G4ThreeVector(0., 0., 0.),  // at (0,0,0)
+                                  fLogicWorld,  // its logical volume
+                                  "World",  // its name
+                                  0,  // its mother  volume
+                                  false,  // no boolean operation
+                                  0);  // copy number
+
+  // Absorber
+  //
+  fSolidAbsorber =
+    new G4Box("Absorber", fAbsorberThickness / 2, fAbsorberSizeYZ / 2, fAbsorberSizeYZ / 2);
+
+  fLogicAbsorber = new G4LogicalVolume(fSolidAbsorber,  // its solid
+                                       fAbsorberMaterial,  // its material
+                                       "Absorber");  // its name
+
+  fPhysiAbsorber = new G4PVPlacement(0,  // no rotation
+                                     G4ThreeVector(fXposAbs, 0., 0.),  // its position
+                                     fLogicAbsorber,  // its logical volume
+                                     "Absorber",  // its name
+                                     fLogicWorld,  // its mother
+                                     false,  // no boulean operat
+                                     0);  // copy number
+
+  PrintGeomParameters();
+
+  // always return the physical World
+  //
+  return fPhysiWorld;
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::PrintGeomParameters()
+{
+  G4cout << "\n" << fWorldMaterial << G4endl;
+  G4cout << "\n" << fAbsorberMaterial << G4endl;
+
+  G4cout << "\n The  WORLD   is made of " << G4BestUnit(fWorldSizeX, "Length") << " of "
+         << fWorldMaterial->GetName();
+  G4cout << ". The transverse size (YZ) of the world is " << G4BestUnit(fWorldSizeYZ, "Length")
+         << G4endl;
+  G4cout << " The ABSORBER is made of " << G4BestUnit(fAbsorberThickness, "Length") << " of "
+         << fAbsorberMaterial->GetName();
+  G4cout << ". The transverse size (YZ) is " << G4BestUnit(fAbsorberSizeYZ, "Length") << G4endl;
+  G4cout << " X position of the middle of the absorber " << G4BestUnit(fXposAbs, "Length");
+  G4cout << G4endl;
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetAbsorberMaterial(const G4String& materialChoice)
+{
+  // search the material by its name
+  G4Material* pttoMaterial = G4NistManager::Instance()->FindOrBuildMaterial(materialChoice);
+
+  if (pttoMaterial && fAbsorberMaterial != pttoMaterial) {
+    fAbsorberMaterial = pttoMaterial;
+    if (fLogicAbsorber) {
+      fLogicAbsorber->SetMaterial(fAbsorberMaterial);
+    }
+    G4RunManager::GetRunManager()->PhysicsHasBeenModified();
+  }
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetWorldMaterial(const G4String& materialChoice)
+{
+  // search the material by its name
+  G4Material* pttoMaterial = G4NistManager::Instance()->FindOrBuildMaterial(materialChoice);
+
+  if (pttoMaterial && fWorldMaterial != pttoMaterial) {
+    fWorldMaterial = pttoMaterial;
+    if (fLogicWorld) {
+      fLogicWorld->SetMaterial(fWorldMaterial);
+    }
+    G4RunManager::GetRunManager()->PhysicsHasBeenModified();
+  }
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetAbsorberThickness(G4double val)
+{
+  fAbsorberThickness = val;
+  ComputeGeomParameters();
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetAbsorberSizeYZ(G4double val)
+{
+  fAbsorberSizeYZ = val;
+  ComputeGeomParameters();
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetWorldSizeX(G4double val)
+{
+  fWorldSizeX = val;
+  ComputeGeomParameters();
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetWorldSizeYZ(G4double val)
+{
+  fWorldSizeYZ = val;
+  ComputeGeomParameters();
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::SetAbsorberXpos(G4double val)
+{
+  fXposAbs = val;
+  ComputeGeomParameters();
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo.....
+
+void DetectorConstruction::ConstructSDandField()
+{
+  if (fFieldMessenger.Get() == 0) {
+    // Create global magnetic field messenger.
+    // Uniform magnetic field is then created automatically if
+    // the field value is not zero.
+    G4ThreeVector fieldValue = G4ThreeVector();
+    G4GlobalMagFieldMessenger* msg = new G4GlobalMagFieldMessenger(fieldValue);
+    // msg->SetVerboseLevel(1);
+    G4AutoDelete::Register(msg);
+    fFieldMessenger.Put(msg);
+  }
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void DetectorConstruction::ChangeGeometry()
+{
+  fSolidWorld->SetXHalfLength(fWorldSizeX * 0.5);
+  fSolidWorld->SetYHalfLength(fWorldSizeYZ * 0.5);
+  fSolidWorld->SetZHalfLength(fWorldSizeYZ * 0.5);
+
+  fSolidAbsorber->SetXHalfLength(fAbsorberThickness * 0.5);
+  fSolidAbsorber->SetYHalfLength(fAbsorberSizeYZ * 0.5);
+  fSolidAbsorber->SetZHalfLength(fAbsorberSizeYZ * 0.5);
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
